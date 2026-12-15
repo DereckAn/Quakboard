@@ -19,6 +19,9 @@ export interface AppSettings {
 
   // Advance
   enableAnalytics: boolean;
+
+  // Appearance
+  showScrollbars: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -31,6 +34,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   clipboardMonitorInterval: 500, // CAMBIAR de 50 a 500
   notificationsEnabled: false,
   notificationSound: false,
+  showScrollbars: false,
 };
 
 export type TabId =

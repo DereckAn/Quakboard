@@ -90,3 +90,15 @@ describe("SettingsStore cleanup settings", () => {
     );
   });
 });
+
+describe("SettingsStore show scrollbars", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("restores the scrollbar preference after a reload", () => {
+    new SettingsStore().toggleShowScrollbars();
+
+    expect(new SettingsStore().showScrollbars).toBe(true);
+  });
+});
