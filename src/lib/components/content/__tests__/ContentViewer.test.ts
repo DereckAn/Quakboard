@@ -1,14 +1,17 @@
-import { cleanup, render } from "@testing-library/svelte";
+import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/tauri/commands", () => ({}));
-vi.mock("$lib/stores/clipboard.svelte", () => ({ clipboardStore: {} }));
+vi.mock("$lib/stores/clipboard.svelte", () => ({
+  clipboardStore: { updateItem: vi.fn().mockResolvedValue(undefined) },
+}));
 vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: (path: string) => `asset://localhost/${path}`,
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn() }));
 
+import { clipboardStore } from "$lib/stores/clipboard.svelte";
 import type { ClipboardItem } from "$lib/types";
 import ContentViewer from "../ContentViewer.svelte";
 
@@ -53,5 +56,30 @@ describe("ContentViewer", () => {
     const { queryByRole } = render(ContentViewer, { item: image({ source: "clipboard" }) });
 
     expect(queryByRole("button", { name: /Send/ })).toBeNull();
+  });
+});
+
+describe("ContentViewer text editing", () => {
+  const text = { ...image({}), contentType: "text", contentText: "helo world" } as ClipboardItem;
+
+  it("saves the edited text", async () => {
+    const { getByRole } = render(ContentViewer, { item: text });
+
+    await fireEvent.click(getByRole("button", { name: "Edit" }));
+    await fireEvent.input(getByRole("textbox", { name: "Edit item text" }), {
+      target: { value: "hello world" },
+    });
+    await fireEvent.click(getByRole("button", { name: "Save" }));
+
+    expect(clipboardStore.updateItem).toHaveBeenCalledWith("item-1", { contentText: "hello world" });
+  });
+
+  it("discards the edit on Escape", async () => {
+    const { getByRole, queryByRole } = render(ContentViewer, { item: text });
+
+    await fireEvent.click(getByRole("button", { name: "Edit" }));
+    await fireEvent.keyDown(getByRole("textbox", { name: "Edit item text" }), { key: "Escape" });
+
+    expect(queryByRole("textbox", { name: "Edit item text" })).toBeNull();
   });
 });

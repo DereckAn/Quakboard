@@ -48,6 +48,9 @@
   const isFile = $derived(item?.contentType === "file");
   const isFolder = $derived(isFile && item?.fileMimeType === "inode/directory");
   let isSendOpen = $state(false);
+  let isEditing = $state(false);
+  let draft = $state("");
+  let isSaving = $state(false);
   // Same look as CopyButton, for the actions next to it.
   const ACTION_BUTTON =
     "px-4 py-1 bg-gray-700 text-white rounded-lg text-sm hover:bg-gray-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-default";
@@ -192,6 +195,41 @@
   });
 
   // Copy handlers
+  // Leave edit mode when another item is selected.
+  $effect(() => {
+    item?.id;
+    isEditing = false;
+  });
+
+  const startEditing = () => {
+    draft = item?.contentText ?? "";
+    isEditing = true;
+  };
+
+  const saveEdit = async () => {
+    if (!item || isSaving) return;
+    isSaving = true;
+    try {
+      await clipboardStore.updateItem(item.id, { contentText: draft });
+      isEditing = false;
+    } catch (err) {
+      console.error("Failed to save edit:", err);
+    } finally {
+      isSaving = false;
+    }
+  };
+
+  const handleEditorKeyDown = (e: KeyboardEvent) => {
+    // Keep Escape from reaching the window handler, which hides the app.
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      isEditing = false;
+    } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      saveEdit();
+    }
+  };
+
   const handleCopy = async (text: string) => {
     try {
       // Bump item to top (update timestamp)
@@ -597,24 +635,61 @@
     <!-- Text/Code content -->
     <div class="flex-1 flex flex-col">
       <!-- Content area -->
-      <div class="flex-1">
-        <pre
-          class={cn(
-            "text-xs text-text font-mono whitespace-pre-wrap wrap-break-words p-4 text-wrap long-content-guard",
-          )}>{#if searchQuery.trim()}
-            <HighlightedText text={item.contentText!} query={searchQuery} />
-          {:else}{item.contentText}
-          {/if}</pre>
+      <div class="flex-1 flex flex-col">
+        {#if isEditing}
+          <!-- svelte-ignore a11y_autofocus -->
+          <textarea
+            bind:value={draft}
+            onkeydown={handleEditorKeyDown}
+            aria-label="Edit item text"
+            autofocus
+            class="flex-1 min-h-48 m-3 p-3 text-xs text-text font-mono bg-surface border border-border rounded-xl resize-none focus:outline-none focus:border-primary"
+          ></textarea>
+        {:else}
+          <pre
+            class={cn(
+              "text-xs text-text font-mono whitespace-pre-wrap wrap-break-words p-4 text-wrap long-content-guard",
+            )}>{#if searchQuery.trim()}
+              <HighlightedText text={item.contentText!} query={searchQuery} />
+            {:else}{item.contentText}
+            {/if}</pre>
+        {/if}
       </div>
 
-      <!-- Copy button -->
-      <div class="px-3 pb-6">
-        <CopyButton
-          onclick={() => handleCopy(item.contentText || "")}
-          {copied}
-          label="Copy to clipboard"
-          class="w-full"
-        />
+      <!-- Actions -->
+      <div class="px-3 pb-6 flex gap-2">
+        {#if isEditing}
+          <button
+            type="button"
+            class={cn(ACTION_BUTTON, "flex-1")}
+            onclick={saveEdit}
+            disabled={isSaving}
+            title="Save (Ctrl/Cmd+Enter)"
+          >
+            <Icon name="check" size={18} class="text-white" />
+            <span>Save</span>
+          </button>
+          <button
+            type="button"
+            class={cn(ACTION_BUTTON, "flex-1")}
+            onclick={() => (isEditing = false)}
+            title="Cancel (Esc)"
+          >
+            <Icon name="x" size={18} class="text-white" />
+            <span>Cancel</span>
+          </button>
+        {:else}
+          <CopyButton
+            onclick={() => handleCopy(item.contentText || "")}
+            {copied}
+            label="Copy to clipboard"
+            class="flex-1"
+          />
+          <button type="button" class={ACTION_BUTTON} onclick={startEditing}>
+            <Icon name="edit" size={18} class="text-white" />
+            <span>Edit</span>
+          </button>
+        {/if}
       </div>
       <div class="h-44 mx-3 mb-3 bg-transparent"></div>
     </div>
