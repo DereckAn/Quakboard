@@ -69,6 +69,30 @@
     </button>
   </div>
 
+  <div class="flex items-center justify-between">
+    <div>
+      <p class="block text-sm font-medium text-text mb-1">Show scrollbars</p>
+      <p class="text-xs text-text-muted">
+        Show a scrollbar when the item list or a long item doesn't fit
+      </p>
+    </div>
+    <button
+      onclick={() => settingsStore.toggleShowScrollbars()}
+      class={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+        settingsStore.showScrollbars ? "bg-primary" : "bg-border"
+      }`}
+      role="switch"
+      aria-label="Toggle scrollbars"
+      aria-checked={settingsStore.showScrollbars}
+    >
+      <span
+        class={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+          settingsStore.showScrollbars ? "translate-x-6" : "translate-x-1"
+        }`}
+      ></span>
+    </button>
+  </div>
+
   <!-- {#if settingsStore.error}
     <div
       class="px-3 py-2 rounded-lg text-sm bg-danger-20 text-danger flex items-center gap-2"

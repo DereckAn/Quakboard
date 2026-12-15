@@ -61,6 +61,27 @@ body {
   scrollbar-width: none;
 }
 
+/* Settings > Application > Show scrollbars. overflow-y-auto containers only
+   draw one when their content overflows. */
+.show-scrollbars * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+}
+
+.show-scrollbars ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.show-scrollbars ::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 9999px;
+}
+
+.show-scrollbars ::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
+
 .long-content-guard {
   overflow-wrap: anywhere;
   word-break: break-word;

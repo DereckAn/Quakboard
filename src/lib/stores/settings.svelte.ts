@@ -59,6 +59,7 @@ export class SettingsStore {
   clipboardMonitorInterval = $state(DEFAULT_SETTINGS.clipboardMonitorInterval);
   notificationsEnabled = $state(DEFAULT_SETTINGS.notificationsEnabled);
   notificationSound = $state(DEFAULT_SETTINGS.notificationSound);
+  showScrollbars = $state(DEFAULT_SETTINGS.showScrollbars);
   screenshotHotkeyFull = $state("Command+Shift+3");
   screenshotHotkeyRegion = $state("Command+Shift+4");
 
@@ -111,6 +112,8 @@ export class SettingsStore {
             DEFAULT_SETTINGS.notificationsEnabled;
           this.notificationSound =
             parsed.notificationSound ?? DEFAULT_SETTINGS.notificationSound;
+          this.showScrollbars =
+            parsed.showScrollbars ?? DEFAULT_SETTINGS.showScrollbars;
           this.screenshotHotkeyFull =
             parsed.screenshotHotkeyFull &&
             isValidHotkey(parsed.screenshotHotkeyFull)
@@ -135,6 +138,11 @@ export class SettingsStore {
 
   toggleAnalytics() {
     this.enableAnalytics = !this.enableAnalytics;
+    this.save();
+  }
+
+  toggleShowScrollbars() {
+    this.showScrollbars = !this.showScrollbars;
     this.save();
   }
 
@@ -165,6 +173,7 @@ export class SettingsStore {
     this.maxItemsEnabled = DEFAULT_SETTINGS.maxItemsEnabled;
     this.retentionEnabled = DEFAULT_SETTINGS.retentionEnabled;
     this.retentionDays = DEFAULT_SETTINGS.retentionDays;
+    this.showScrollbars = DEFAULT_SETTINGS.showScrollbars;
     this.screenshotHotkeyFull = "Command+Shift+3";
     this.screenshotHotkeyRegion = "Command+Shift+4";
     this.save();
@@ -549,6 +558,7 @@ export class SettingsStore {
             clipboardMonitorInterval: this.clipboardMonitorInterval,
             notificationsEnabled: this.notificationsEnabled,
             notificationSound: this.notificationSound,
+            showScrollbars: this.showScrollbars,
             screenshotHotkeyFull: this.screenshotHotkeyFull,
             screenshotHotkeyRegion: this.screenshotHotkeyRegion,
           }),
