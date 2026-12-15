@@ -477,6 +477,10 @@ export async function tauriSyncListNearby(): Promise<NearbyDevice[]> {
   return await invoke<NearbyDevice[]>("sync_list_nearby");
 }
 
+export async function tauriSyncRefreshDevices(): Promise<void> {
+  await invoke("sync_refresh_devices");
+}
+
 export async function tauriSyncSetAcceptingPairing(accepting: boolean): Promise<void> {
   await invoke("sync_set_accepting_pairing", { accepting });
 }

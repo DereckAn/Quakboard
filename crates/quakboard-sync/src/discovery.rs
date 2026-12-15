@@ -15,6 +15,7 @@ use std::{
     collections::HashMap,
     net::{IpAddr, Ipv4Addr},
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 
 #[cfg(feature = "mdns")]
@@ -32,15 +33,27 @@ pub struct DiscoveredDevice {
     pub addr: SocketAddr,
 }
 
-/// Found devices by mDNS full name, which is what removal events carry.
+/// Found devices by mDNS full name, which is what removal events carry, with
+/// when each last answered.
 #[cfg(feature = "mdns")]
-type Devices = Arc<Mutex<HashMap<String, DiscoveredDevice>>>;
+type Devices = Arc<Mutex<HashMap<String, (DiscoveredDevice, Instant)>>>;
+
+/// mdns-sd doubles the browse re-query interval up to an hour, so a device
+/// that comes back after a while (sleep, another network) could go unseen
+/// that long. Restarting the browse this often caps the wait.
+#[cfg(feature = "mdns")]
+const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
+/// How long a refresh waits for answers before dropping devices that gave none.
+/// The restarted browse queries at about 0s, 1s and 3s.
+#[cfg(feature = "mdns")]
+const REFRESH_GRACE: Duration = Duration::from_secs(5);
 
 /// Advertises this device and tracks the others. Dropping it stops both.
 #[cfg(feature = "mdns")]
 pub struct Discovery {
     daemon: ServiceDaemon,
     devices: Devices,
+    own_id: String,
 }
 
 #[cfg(feature = "mdns")]
@@ -61,23 +74,38 @@ impl Discovery {
         .enable_addr_auto();
         daemon.register(service)?;
 
-        let devices = Devices::default();
-        let events = daemon.browse(SERVICE_TYPE)?;
-        let tracked = Arc::clone(&devices);
-        let own_id = device_id.to_string();
-        // Ends when the daemon shuts down and closes the channel.
-        std::thread::spawn(move || {
-            while let Ok(event) = events.recv() {
-                track(&tracked, &own_id, event);
+        let discovery = Discovery {
+            daemon,
+            devices: Devices::default(),
+            own_id: device_id.to_string(),
+        };
+        browse(&discovery.daemon, &discovery.devices, &discovery.own_id)?;
+
+        let daemon = discovery.daemon.clone();
+        let devices = Arc::clone(&discovery.devices);
+        let own_id = discovery.own_id.clone();
+        // Ends once the daemon is shut down and browsing fails.
+        std::thread::spawn(move || loop {
+            std::thread::sleep(REFRESH_INTERVAL);
+            if refresh(&daemon, &devices, &own_id).is_err() {
+                break;
             }
         });
 
-        Ok(Discovery { daemon, devices })
+        Ok(discovery)
+    }
+
+    /// Ask the network again right away, and drop devices that don't answer.
+    pub fn refresh(&self) -> Result<(), mdns_sd::Error> {
+        refresh(&self.daemon, &self.devices, &self.own_id)
     }
 
     /// Devices currently visible, sorted by id so the list doesn't jump around.
     pub fn devices(&self) -> Vec<DiscoveredDevice> {
-        let mut devices: Vec<_> = lock(&self.devices).values().cloned().collect();
+        let mut devices: Vec<_> = lock(&self.devices)
+            .values()
+            .map(|(device, _)| device.clone())
+            .collect();
         devices.sort_by(|a, b| a.id.cmp(&b.id));
         devices
     }
@@ -85,8 +113,8 @@ impl Discovery {
     pub fn address_of(&self, device_id: &str) -> Option<SocketAddr> {
         lock(&self.devices)
             .values()
-            .find(|device| device.id == device_id)
-            .map(|device| device.addr)
+            .find(|(device, _)| device.id == device_id)
+            .map(|(device, _)| device.addr)
     }
 }
 
@@ -100,9 +128,56 @@ impl Drop for Discovery {
     }
 }
 
+/// Start a browse whose events feed `devices`. Its thread ends when the browse
+/// is stopped or the daemon shuts down, either of which closes the channel.
+#[cfg(feature = "mdns")]
+fn browse(daemon: &ServiceDaemon, devices: &Devices, own_id: &str) -> Result<(), mdns_sd::Error> {
+    let events = daemon.browse(SERVICE_TYPE)?;
+    let tracked = Arc::clone(devices);
+    let own_id = own_id.to_string();
+    std::thread::spawn(move || {
+        while let Ok(event) = events.recv() {
+            track(&tracked, &own_id, event);
+        }
+    });
+    Ok(())
+}
+
+/// Restart the browse (re-query now, backoff reset, daemon cache cleared), then
+/// after a grace period drop devices that didn't answer. Live devices stay
+/// listed throughout, so a send never finds them missing mid-refresh.
+#[cfg(feature = "mdns")]
+fn refresh(daemon: &ServiceDaemon, devices: &Devices, own_id: &str) -> Result<(), mdns_sd::Error> {
+    let started = Instant::now();
+    daemon.stop_browse(SERVICE_TYPE)?;
+    browse(daemon, devices, own_id)?;
+    let devices = Arc::clone(devices);
+    std::thread::spawn(move || {
+        std::thread::sleep(REFRESH_GRACE);
+        sweep(&devices, started);
+    });
+    Ok(())
+}
+
+/// Drop devices that haven't answered since `since`.
+#[cfg(feature = "mdns")]
+fn sweep(devices: &Mutex<HashMap<String, (DiscoveredDevice, Instant)>>, since: Instant) {
+    lock(devices).retain(|_, (device, seen)| {
+        let answered = *seen >= since;
+        if !answered {
+            println!("Sync lost device #{} (no answer)", short_id(&device.id));
+        }
+        answered
+    });
+}
+
 /// Apply one browse event. Everything in it came off the network.
 #[cfg(feature = "mdns")]
-fn track(devices: &Mutex<HashMap<String, DiscoveredDevice>>, own_id: &str, event: ServiceEvent) {
+fn track(
+    devices: &Mutex<HashMap<String, (DiscoveredDevice, Instant)>>,
+    own_id: &str,
+    event: ServiceEvent,
+) {
     match event {
         ServiceEvent::ServiceResolved(service) => {
             let Some(id) = service.get_property_val_str(ID_PROPERTY) else {
@@ -121,10 +196,10 @@ fn track(devices: &Mutex<HashMap<String, DiscoveredDevice>>, own_id: &str, event
                 addr: SocketAddr::new(IpAddr::V4(ip), service.port),
             };
             println!("Sync found device #{} at {}", short_id(id), device.addr);
-            lock(devices).insert(service.fullname.clone(), device);
+            lock(devices).insert(service.fullname.clone(), (device, Instant::now()));
         }
         ServiceEvent::ServiceRemoved(_, fullname) => {
-            if let Some(device) = lock(devices).remove(&fullname) {
+            if let Some((device, _)) = lock(devices).remove(&fullname) {
                 println!("Sync lost device #{}", short_id(&device.id));
             }
         }
@@ -182,8 +257,32 @@ mod tests {
         for event in events {
             track(&devices, OWN_ID, event);
         }
-        let found = lock(&devices).values().cloned().collect();
+        let found = lock(&devices)
+            .values()
+            .map(|(device, _)| device.clone())
+            .collect();
         found
+    }
+
+    #[test]
+    fn sweep_drops_devices_that_did_not_answer_since_the_refresh() {
+        let devices = Mutex::new(HashMap::new());
+        track(&devices, OWN_ID, resolved(OTHER_ID, "192.168.1.20"));
+
+        sweep(&devices, Instant::now() + Duration::from_millis(1));
+
+        assert!(lock(&devices).is_empty());
+    }
+
+    #[test]
+    fn sweep_keeps_devices_that_answered_after_the_refresh() {
+        let devices = Mutex::new(HashMap::new());
+        let refreshed = Instant::now();
+        track(&devices, OWN_ID, resolved(OTHER_ID, "192.168.1.20"));
+
+        sweep(&devices, refreshed);
+
+        assert_eq!(lock(&devices).len(), 1);
     }
 
     #[test]
