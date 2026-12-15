@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { revealItemInDir } from "@tauri-apps/plugin-opener";
+
   import Icon from "$lib/components/icons/Icon.svelte";
   import type { ClipboardItem } from "$lib/types";
   import { formatTimestamp } from "$lib/utils/date";
@@ -10,6 +12,7 @@
     getWordCount,
   } from "$lib/utils/format";
   import { getLanguageInfo } from "$lib/utils/languages";
+  import { tauriWriteToClipboard } from "$lib/tauri/commands";
 
   interface Props {
     item: ClipboardItem | null;
@@ -48,6 +51,33 @@
       : null
   );
   const isExternalImage = $derived(isImage && parsedMetadata?.source === "file");
+  // Same source ContentViewer opens: the original file if known, else our stored copy.
+  const savedPath = $derived<string | null>(
+    isImage || isFile
+      ? parsedMetadata?.external_path || item?.fileUrl || null
+      : null,
+  );
+  let isPathCopied = $state(false);
+
+  async function copyPath() {
+    if (!savedPath) return;
+    try {
+      await tauriWriteToClipboard(savedPath);
+      isPathCopied = true;
+      setTimeout(() => (isPathCopied = false), 1500);
+    } catch (err) {
+      console.error("Failed to copy path:", err);
+    }
+  }
+
+  async function showInFolder() {
+    if (!savedPath) return;
+    try {
+      await revealItemInDir(savedPath);
+    } catch (err) {
+      console.error("Failed to show in folder:", err);
+    }
+  }
 </script>
 
 <div class="absolute bottom-0 left-0 right-0 h-44 mx-3 mb-3 border border-border bg-surface rounded-2xl flex flex-col ">
@@ -152,6 +182,32 @@
           >{parsedMetadata?.original_name || item.fileName || "-"}</span
         >
       </div>
+      {#if savedPath}
+        <div class="flex items-center justify-between gap-3 p-1.5">
+          <dt class="text-text-muted shrink-0">Location</dt>
+          <dd class="flex items-center gap-1 min-w-0">
+            <span class="text-text truncate" title={savedPath}
+              >{savedPath}</span
+            >
+            <button
+              onclick={copyPath}
+              class="p-1 rounded hover:bg-surface-hover text-text-muted hover:text-text transition-colors"
+              aria-label="Copy path"
+              title="Copy path"
+            >
+              <Icon name={isPathCopied ? "check" : "copy"} size={14} />
+            </button>
+            <button
+              onclick={showInFolder}
+              class="p-1 rounded hover:bg-surface-hover text-text-muted hover:text-text transition-colors"
+              aria-label="Show in folder"
+              title="Show in folder"
+            >
+              <Icon name="folder" size={14} />
+            </button>
+          </dd>
+        </div>
+      {/if}
       {#if isFile}
         <li class="flex justify-between p-1.5">
           <span class="text-text-muted">Type</span>
