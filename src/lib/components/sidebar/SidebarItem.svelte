@@ -206,7 +206,8 @@
 <div
   bind:this={rowElement}
   class={cn(
-    "group relative flex items-center gap-3 px-1.5 py-0.5 text-sm cursor-pointer transition-colors mx-2",
+    // scroll-mt clears the sticky date header (~24px) when the row is scrolled into view.
+    "group relative flex items-center gap-3 px-1.5 py-0.5 text-sm cursor-pointer transition-colors mx-2 scroll-mt-7",
     isSelected
       ? "bg-surface-hover rounded-xl"
       : " border-transparent hover:bg-surface-hover rounded-xl"
