@@ -251,7 +251,7 @@ pub fn write_file_list(path: &Path) -> Result<(), String> {
     // Our own write must not come back as a new copy: a fetched file is
     // stored by its full SHA-256, while the monitor would fingerprint it and
     // add it a second time.
-    state::request_skip_events(own_write_events());
+    state::request_skip_events(own_write_events(detect_backend()));
     match detect_backend() {
         ClipboardBackend::Wayland => {
             let uri_list = format!("{}\r\n", file_uri(path));
@@ -329,12 +329,12 @@ pub fn write_clipboard_image(image_path: &str) -> Result<(), String> {
         .set_image(image_data)
         .map_err(|e| e.to_string())
         // Wayland reports one write as two clipboard events; elsewhere it's one.
-        .map(|_| state::request_skip_events(own_write_events()))
+        .map(|_| state::request_skip_events(own_write_events(detect_backend())))
 }
 
 /// Clipboard events one of our own writes causes.
-fn own_write_events() -> usize {
-    match detect_backend() {
+fn own_write_events(backend: ClipboardBackend) -> usize {
+    match backend {
         ClipboardBackend::Wayland => 2,
         ClipboardBackend::Native => 1,
     }
@@ -489,6 +489,16 @@ fn read_files_wayland() -> Option<ClipboardContent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wayland_write_expects_two_own_events() {
+        assert_eq!(own_write_events(ClipboardBackend::Wayland), 2);
+    }
+
+    #[test]
+    fn native_write_expects_one_own_event() {
+        assert_eq!(own_write_events(ClipboardBackend::Native), 1);
+    }
 
     fn types(list: &[&str]) -> Vec<String> {
         list.iter().map(|t| t.to_string()).collect()
