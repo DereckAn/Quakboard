@@ -492,6 +492,7 @@ pub fn run() {
             commands::sync_set_images_enabled,
             commands::sync_list_peers,
             commands::sync_list_nearby,
+            commands::sync_refresh_devices,
             commands::sync_set_accepting_pairing,
             commands::sync_pair_start,
             commands::sync_pair_by_address,

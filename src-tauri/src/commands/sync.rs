@@ -113,6 +113,13 @@ pub fn sync_list_peers(runtime: State<'_, SyncRuntime>) -> Vec<SyncPeer> {
         .collect()
 }
 
+/// "Check connection": re-query the network so devices that came back show
+/// up now, and ones that left drop off within a few seconds.
+#[tauri::command]
+pub fn sync_refresh_devices(runtime: State<'_, SyncRuntime>) -> Result<(), String> {
+    runtime.refresh_discovery()
+}
+
 /// Devices on the network that aren't paired yet.
 #[tauri::command]
 pub fn sync_list_nearby(runtime: State<'_, SyncRuntime>) -> Vec<NearbyDevice> {

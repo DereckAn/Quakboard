@@ -113,6 +113,18 @@ impl SyncRuntime {
             .unwrap_or_default()
     }
 
+    /// Re-ask the network for devices now instead of waiting for the next
+    /// scheduled query. Does nothing while sync is off or mDNS is unavailable.
+    pub fn refresh_discovery(&self) -> Result<(), String> {
+        let discovery = lock(&self.running)
+            .as_ref()
+            .and_then(|running| running.discovery.clone());
+        match discovery {
+            Some(discovery) => discovery.refresh().map_err(|e| e.to_string()),
+            None => Ok(()),
+        }
+    }
+
     pub fn address_of(&self, device_id: &str) -> Option<String> {
         lock(&self.running)
             .as_ref()

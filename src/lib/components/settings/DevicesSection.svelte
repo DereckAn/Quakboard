@@ -12,6 +12,7 @@
     tauriSyncPairCancel,
     tauriSyncPairStart,
     tauriSyncPairSubmitCode,
+    tauriSyncRefreshDevices,
     tauriSyncSetAcceptingPairing,
     tauriSyncSetEnabled,
     tauriSyncSetImagesEnabled,
@@ -27,6 +28,8 @@
   import { onDestroy, onMount } from "svelte";
 
   const REFRESH_INTERVAL_MS = 2000;
+  // Matches the backend's wait before it drops devices that didn't answer.
+  const CHECK_CONNECTION_MS = 5000;
 
   let status = $state<SyncStatus | null>(null);
   let peers = $state<SyncPeer[]>([]);
@@ -36,6 +39,7 @@
   let downloadDir = $state<string | null>(null);
   let errorMessage = $state<string | null>(null);
   let notice = $state<string | null>(null);
+  let isChecking = $state(false);
   let confirmingUnpairId = $state<string | null>(null);
 
   // This device started pairing and waits for the code the other one shows.
@@ -82,6 +86,23 @@
       }
     } catch (err) {
       errorMessage = describe(err);
+    }
+  }
+
+  async function handleCheckConnection() {
+    isChecking = true;
+    errorMessage = null;
+    notice = null;
+    try {
+      await tauriSyncRefreshDevices();
+      await new Promise((resolve) => setTimeout(resolve, CHECK_CONNECTION_MS));
+      await refresh();
+      const online = peers.filter((peer) => peer.isOnline).length;
+      notice = `${online} of ${peers.length} paired devices online`;
+    } catch (err) {
+      errorMessage = describe(err);
+    } finally {
+      isChecking = false;
     }
   }
 
@@ -327,19 +348,36 @@
     </div>
 
     <div class="space-y-2">
-      <h3 class="text-sm font-medium text-text">Paired devices</h3>
+      <div class="flex items-center justify-between gap-3">
+        <h3 class="text-sm font-medium text-text">Paired devices</h3>
+        {#if peers.length > 0}
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={handleCheckConnection}
+            disabled={isChecking}
+          >
+            {isChecking ? "Checking…" : "Check connection"}
+          </Button>
+        {/if}
+      </div>
       {#if peers.length === 0}
         <p class="text-xs text-text-muted">No paired devices yet.</p>
       {:else}
         <ul class="space-y-2">
           {#each peers as peer (peer.id)}
             <li
-              class="flex items-center justify-between gap-3 rounded-xl border border-border/60 px-3 py-2"
+              class="flex items-center justify-between gap-3 rounded-xl border px-3 py-2 {peer.isOnline
+                ? 'border-success ring-1 ring-success/40'
+                : 'border-border/60'}"
             >
               <div class="min-w-0">
                 <p class="text-sm text-text truncate">{peer.name}</p>
                 <p class="text-xs text-text-muted">
-                  {peer.lastAddr ?? "Address unknown"}
+                  <span class={peer.isOnline ? "text-success" : ""}
+                    >{peer.isOnline ? "● Online" : "○ Offline"}</span
+                  >
+                  · {peer.lastAddr ?? "Address unknown"}
                 </p>
                 {#if peer.updateNeeded}
                   <p class="text-xs text-danger">
