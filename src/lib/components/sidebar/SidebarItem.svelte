@@ -14,13 +14,19 @@
   import { cn } from "$lib/utils/cn";
   import { getContentTypeIcon } from "$lib/utils/format";
   import { getLanguageInfo } from "$lib/utils/languages";
+  import { startDrag } from "@crabnebula/tauri-plugin-drag";
   import { convertFileSrc } from "@tauri-apps/api/core";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
 
   interface Props {
     item: ClipboardItem;
   }
 
   let { item }: Props = $props();
+
+  // 1x1 transparent PNG: the OS drag needs an image even when there is no thumbnail.
+  const BLANK_DRAG_ICON =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
   // Local state
   let isHoveringIcon = $state(false);
@@ -73,6 +79,13 @@
     return textPreview.trim().split("\n").slice(0, 6).join("\n");
   });
   let resolvedThumbnail = $state<string | null>(null);
+  // A remote item has no local file to hand over yet.
+  const dragPath = $derived(
+    (isImage || isFile) && !remoteOrigin ? item.fileUrl : null,
+  );
+  const canDrag = $derived(
+    dragPath !== null || (!isImage && !isFile && !!item.contentText),
+  );
 
   // Keep the keyboard-selected row visible while arrowing through the list.
   $effect(() => {
@@ -118,6 +131,31 @@
     } catch (err) {
       console.error("Failed to paste:", err);
     }
+  };
+
+  const hideWindow = () => {
+    getCurrentWindow()
+      .hide()
+      .catch((err) => console.error("Failed to hide window:", err));
+  };
+
+  const handleDragStart = (e: DragEvent) => {
+    if (dragPath) {
+      // The webview can only drag text out; real files need the OS drag.
+      e.preventDefault();
+      startDrag(
+        { item: [dragPath], icon: resolvedThumbnail ?? BLANK_DRAG_ICON },
+        ({ result }) => {
+          if (result === "Dropped") hideWindow();
+        },
+      ).catch((err) => console.error("Failed to start drag:", err));
+      return;
+    }
+    e.dataTransfer?.setData("text/plain", item.contentText ?? "");
+  };
+
+  const handleDragEnd = (e: DragEvent) => {
+    if (e.dataTransfer?.dropEffect !== "none") hideWindow();
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {
@@ -215,6 +253,9 @@
   onclick={handleClick}
   ondblclick={handleDoubleClick}
   onkeydown={handleKeyDown}
+  draggable={canDrag}
+  ondragstart={handleDragStart}
+  ondragend={handleDragEnd}
   role="button"
   tabindex="0"
 >
