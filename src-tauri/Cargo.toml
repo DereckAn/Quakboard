@@ -73,6 +73,7 @@ if-addrs = "0.15"
 quakboard-sync = { path = "../crates/quakboard-sync" }
 # Zips a copied folder so it can be sent as one file. Stored (no compression) only.
 zip = { version = "4", default-features = false }
+tauri-plugin-drag = "2.1.0"
 
 # Test dependencies
 [dev-dependencies]
