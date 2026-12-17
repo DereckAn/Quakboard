@@ -86,6 +86,39 @@ It isn't on the App Store yet. To build it, see [iOS](#ios-on-a-mac-with-xcode).
 
 ---
 
+## Linux on Wayland
+
+Quakboard picks its clipboard backend when it starts. If `WAYLAND_DISPLAY` is set, it uses the `wl-clipboard` tools. Otherwise (X11) it talks to the clipboard directly.
+
+**Install these first** (the packages don't pull them in yet):
+
+| Tool | Used for |
+|---|---|
+| `wl-clipboard` (`wl-paste`, `wl-copy`) | Saving what you copy and copying items back |
+| `wtype` | Pasting into the previous app with `Enter` (fallback outside Hyprland) |
+
+```bash
+sudo pacman -S wl-clipboard wtype   # Arch
+sudo apt install wl-clipboard wtype # Debian / Ubuntu
+sudo dnf install wl-clipboard wtype # Fedora
+```
+
+**Hyprland:** nothing to set up by hand. Quakboard sees `HYPRLAND_INSTANCE_SIGNATURE` and binds the hotkey through `hyprctl` (the usual global-shortcut grab doesn't work on Wayland). It also writes `~/.config/hypr/quakboard.conf`, with the bind and a floating, centered window rule, and sources it from `~/.config/hypr/conf/custom.conf`, so the hotkey survives a restart. Changing the hotkey in Settings rewrites that file. On Hyprland, pasting goes through the compositor, not `wtype`.
+
+The bind runs `quakboard --toggle`, which shows or hides the running window (or starts the app if it isn't running). To start Quakboard hidden in the background when Hyprland starts, add to your config:
+
+```ini
+exec-once = quakboard
+```
+
+Use the full path of the AppImage instead of `quakboard` if that's how you installed it.
+
+**Other Wayland desktops:** bind any key to `quakboard --toggle` in your desktop's keyboard settings.
+
+**Known limitation: GNOME.** GNOME (Mutter) doesn't support `wlr-data-control`, so `wl-paste --watch` never fires and Quakboard doesn't see new copies there.
+
+---
+
 ## Privacy
 
 - **Local first:** your history stays in a SQLite database on your device.
