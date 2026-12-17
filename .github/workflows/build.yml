@@ -357,6 +357,66 @@ jobs:
             src-tauri/target/${{ matrix.target }}/release/bundle/**
           retention-days: 7
 
+      # Smoke tests (#14): install what users download and check the app starts
+      # and stays up. The release job needs this job, so a failure blocks the
+      # release. Packages go into clean containers so a missing dependency
+      # shows up here and not on a user's machine.
+      - name: Smoke test Linux packages
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
+
+          docker run --rm -v "$PWD:/w" -w /w ubuntu:22.04 bash -euc '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq ./'"$bundle"'/deb/*.deb >/dev/null
+            if ldd /usr/bin/quakboard | grep "not found"; then exit 1; fi
+            apt-get install -y -qq xvfb xauth dbus-x11 >/dev/null
+            dbus-run-session -- xvfb-run -a scripts/smoke-launch.sh /usr/bin/quakboard'
+
+          docker run --rm -v "$PWD:/w" -w /w fedora:latest bash -euc '
+            dnf install -y -q ./'"$bundle"'/rpm/*.rpm >/dev/null
+            if ldd /usr/bin/quakboard | grep "not found"; then exit 1; fi
+            dnf install -y -q xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon >/dev/null
+            dbus-run-session -- xvfb-run -a scripts/smoke-launch.sh /usr/bin/quakboard'
+
+          # The AppImage carries its own libraries, so the runner itself will do.
+          sudo apt-get install -y -qq xvfb xauth >/dev/null
+          APPIMAGE_EXTRACT_AND_RUN=1 dbus-run-session -- xvfb-run -a \
+            scripts/smoke-launch.sh "$(ls "$bundle"/appimage/*.AppImage)"
+
+      - name: Smoke test macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The Intel build runs on an Apple Silicon runner, through Rosetta.
+          if [[ "${{ matrix.target }}" == x86_64-* ]] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            echo "::warning::Rosetta not available on this runner; Intel app not launched"
+            exit 0
+          fi
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" \
+            "$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)"
+          scripts/smoke-launch.sh "$mnt/Quakboard.app/Contents/MacOS/quakboard"
+          hdiutil detach "$mnt"
+
+      - name: Smoke test Windows installer
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # NOTE: the arm64 build is cross-compiled on an x64 runner and can't
+          # run there; move it to a windows-11-arm runner to launch it too.
+          if [[ "${{ matrix.target }}" == aarch64-* ]]; then
+            echo "::warning::arm64 app not launched (built on an x64 runner)"
+            exit 0
+          fi
+          MSYS_NO_PATHCONV=1 "$(ls src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe)" /S
+          scripts/smoke-launch.sh "$LOCALAPPDATA/Quakboard/quakboard.exe"
+
   release:
     name: Release artifacts
     needs: build-tauri
