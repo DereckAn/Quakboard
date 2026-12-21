@@ -8,7 +8,7 @@ arch=('x86_64' 'aarch64')
 url="https://github.com/DereckAn/quakboard"
 license=('MIT')
 # Uses the system WebKitGTK 4.1 — never the broken bundled one shipped in AppImages.
-depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'wl-clipboard' 'wtype')
 optdepends=('xdg-utils: open files and links')
 provides=("$_appname")
 conflicts=("$_appname")

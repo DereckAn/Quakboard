@@ -90,7 +90,7 @@ It isn't on the App Store yet. To build it, see [iOS](#ios-on-a-mac-with-xcode).
 
 Quakboard picks its clipboard backend when it starts. If `WAYLAND_DISPLAY` is set, it uses the `wl-clipboard` tools. Otherwise (X11) it talks to the clipboard directly.
 
-**Install these first** (the packages don't pull them in yet):
+The `.deb`, `.rpm` and `PKGBUILD` install these for you. With the AppImage, install them yourself:
 
 | Tool | Used for |
 |---|---|
