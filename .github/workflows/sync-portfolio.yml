@@ -1,0 +1,75 @@
+name: Sync to Portfolio
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - '.project-metadata.mdx'
+      - 'proj-images/**'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      # Los secrets no se pueden usar en un if
+      HAS_SECRETS: ${{ secrets.PORTFOLIO_API_URL != '' && secrets.PORTFOLIO_API_KEY != '' }}
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      
+      - name: Extract metadata
+        id: metadata
+        run: |
+          bun install gray-matter
+          bun -e "
+          import matter from 'gray-matter';
+          import { readFileSync } from 'fs';
+          
+          const content = readFileSync('.project-metadata.mdx', 'utf8');
+          const { data, content: markdown } = matter(content);
+          
+          data.repository = {
+            owner: process.env.GITHUB_REPOSITORY.split('/')[0],
+            name: process.env.GITHUB_REPOSITORY.split('/')[1],
+            url: 'https://github.com/' + process.env.GITHUB_REPOSITORY
+          };
+          data.lastCommit = process.env.GITHUB_SHA;
+          data.lastUpdated = new Date().toISOString();
+          
+          console.log('METADATA=' + JSON.stringify({ metadata: data, markdown }));
+          " > output.txt
+          
+          METADATA=$(cat output.txt | grep METADATA | cut -d'=' -f2-)
+          echo "data<<EOF" >> $GITHUB_OUTPUT
+          echo "$METADATA" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+      
+      - name: Skip without secrets
+        if: env.HAS_SECRETS != 'true'
+        run: echo "::notice::Not synced. Set the PORTFOLIO_API_URL and PORTFOLIO_API_KEY secrets with 'bunx da-proj --secrets'"
+      
+      - name: Notify Portfolio
+        if: env.HAS_SECRETS == 'true'
+        env:
+          PORTFOLIO_API_URL: ${{ secrets.PORTFOLIO_API_URL }}
+          PORTFOLIO_API_KEY: ${{ secrets.PORTFOLIO_API_KEY }}
+          # En una variable, no pegado en el comando: un apóstrofo lo rompería
+          METADATA: ${{ steps.metadata.outputs.data }}
+        run: |
+          curl -X POST "$PORTFOLIO_API_URL/api/revalidate" \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer $PORTFOLIO_API_KEY" \
+            -d "$METADATA"
+      
+      - name: Create deployment badge
+        if: env.HAS_SECRETS == 'true'
+        run: |
+          echo "![Synced to Portfolio](https://img.shields.io/badge/portfolio-synced-success)" >> $GITHUB_STEP_SUMMARY
+          echo "Last sync: $(date)" >> $GITHUB_STEP_SUMMARY
